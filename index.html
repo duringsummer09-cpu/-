@@ -233,9 +233,9 @@
             <!-- 右側狀態指示與功能按鈕列（全部單行不折行） -->
             <div class="flex flex-wrap xl:flex-nowrap items-center gap-1.5 shrink-0">
                 <!-- 同步回報方塊磚 -->
-                <button type="button" id="syncReportTile" onclick="openSettingsModal()" role="status" aria-live="polite" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-warm-bg text-warm-text border border-warm-border hover:border-warm-primary/50 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0" title="點擊開啟試算表連動設定與連線檢測">
-                    <span id="syncReportDot" class="w-2 h-2 rounded-full bg-warm-muted shrink-0"></span>
-                    <span id="syncReportLabel" class="whitespace-nowrap">尚未綁定試算表 (0 筆)</span>
+                <button type="button" id="syncReportTile" onclick="openSettingsModal()" role="status" aria-live="polite" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-300 hover:border-amber-500 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0" title="點擊開啟試算表連動設定與連線檢測">
+                    <span id="syncReportDot" class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+                    <span id="syncReportLabel" class="whitespace-nowrap">尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）</span>
                 </button>
 
                 <!-- 立即同步按鈕 -->
@@ -762,16 +762,16 @@
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                             <h4 class="text-xs sm:text-sm font-bold text-warm-primary flex items-center gap-1.5">
-                                <i class="fa-solid fa-link"></i> 跨版本專屬連動設定代碼
+                                <i class="fa-solid fa-mobile-screen-button"></i> 手機一鍵自動連線＆跨版本設定代碼
                             </h4>
-                            <p class="text-[11px] text-warm-muted mt-0.5">複製代碼或書籤網址，未來更新網頁版面時可 1 秒還原試算表連線</p>
+                            <p class="text-[11px] text-warm-muted mt-0.5">複製手機自動連線網址傳到手機打開並「加入主畫面」，手機與電腦立刻 100% 互通</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" onclick="copyAutoConnectBookmarkUrl()" class="px-3 py-2 rounded-xl bg-warm-card hover:bg-warm-bg text-warm-primary border border-warm-primary/30 text-xs font-semibold shadow-2xs transition-all flex items-center justify-center gap-1.5" title="複製帶有自動連線參數的網址，加入書籤後一打開就自動載入試算表">
-                                <i class="fa-solid fa-bookmark"></i> 複製自動連線書籤網址
+                            <button type="button" onclick="copyAutoConnectBookmarkUrl()" class="px-3.5 py-2 rounded-xl bg-warm-primary hover:bg-warm-hover text-white text-xs font-semibold shadow-sm transition-all flex items-center justify-center gap-1.5" title="產生帶有 ?gas= 參數的一鍵連線網址，傳到手機打開即自動綁定同一份試算表">
+                                <i class="fa-solid fa-mobile-screen"></i> 複製手機自動連線網址
                             </button>
-                            <button type="button" onclick="exportSyncConfigCode()" class="px-3.5 py-2 rounded-xl bg-warm-primary hover:bg-warm-hover text-white text-xs font-semibold shadow-sm transition-all flex items-center justify-center gap-1.5">
-                                <i class="fa-regular fa-copy"></i> 複製專屬設定代碼
+                            <button type="button" onclick="exportSyncConfigCode()" class="px-3 py-2 rounded-xl bg-warm-card hover:bg-warm-bg text-warm-primary border border-warm-primary/30 text-xs font-semibold shadow-2xs transition-all flex items-center justify-center gap-1.5">
+                                <i class="fa-regular fa-copy"></i> 複製設定代碼
                             </button>
                         </div>
                     </div>
@@ -1218,6 +1218,7 @@
         // ==========================================
         const STORAGE_KEYS = {
             CUSTOMERS: 'warm_icebreaker_customers_v2',
+            DELETED_IDS: 'warm_icebreaker_deleted_ids_v2',
             GAS_URL: 'warm_icebreaker_gas_url_v2',
             GAS_TOKEN: 'warm_icebreaker_gas_token_v2',
             GEMINI_KEY: 'warm_icebreaker_gemini_key_v2',
@@ -1378,14 +1379,31 @@ function doGet(e) {
     }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
+    const metaSheet = ss.getSheetByName("_sync_meta") || ss.insertSheet("_sync_meta");
+    let deletedIds = [];
+    try {
+      const rawDel = metaSheet.getRange("A1").getValue();
+      if (rawDel) deletedIds = JSON.parse(String(rawDel));
+    } catch (ignore) {}
+
     const rows = sheet.getDataRange().getValues();
-    if (rows.length <= 1) return jsonOut({ status: "ok", customers: [] });
+    if (rows.length <= 1) return jsonOut({ status: "ok", customers: [], deletedIds: deletedIds });
 
     const headers = rows[0].map(h => String(h).trim());
+    const rawJsonIdx = headers.indexOf("_RAW_JSON");
     const customers = [];
     for (let i = 1; i < rows.length; i++) {
       const row = rows[i];
       if (!row[0] && !row[1]) continue;
+      if (rawJsonIdx >= 0 && row[rawJsonIdx]) {
+        try {
+          const parsedRaw = JSON.parse(String(row[rawJsonIdx]));
+          if (parsedRaw && parsedRaw.id) {
+            customers.push(parsedRaw);
+            continue;
+          }
+        } catch (ignoreRaw) {}
+      }
       const obj = {};
       headers.forEach((h, idx) => {
         let val = row[idx];
@@ -1409,10 +1427,10 @@ function doGet(e) {
         salesTags: obj.salesTags ? String(obj.salesTags).split("||").filter(Boolean) : [],
         nextTopic: String(obj.nextTopic || ""),
         interactions: obj.interactions ? JSON.parse(String(obj.interactions)) : [],
-        updatedAt: Number(obj.updatedAt || Date.now())
+        updatedAt: obj.updatedAt || new Date().toISOString()
       });
     }
-    return jsonOut({ status: "ok", customers: customers });
+    return jsonOut({ status: "ok", customers: customers, deletedIds: deletedIds });
   } catch (err) {
     return jsonOut({ status: "error", message: err.toString() });
   }
@@ -1425,9 +1443,13 @@ function doPost(e) {
       return jsonOut({ status: "error", message: "Unauthorized token" });
     }
     const customers = Array.isArray(body.customers) ? body.customers : [];
+    const deletedIds = Array.isArray(body.deletedIds) ? body.deletedIds : [];
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME) || ss.insertSheet(SHEET_NAME);
-    const headers = ["id", "name", "gender", "nameNote", "birthday", "age", "role", "location", "lastContactDate", "identityTypes", "tags", "salesTags", "nextTopic", "interactions", "updatedAt"];
+    const metaSheet = ss.getSheetByName("_sync_meta") || ss.insertSheet("_sync_meta");
+    metaSheet.getRange("A1").setValue(JSON.stringify(deletedIds));
+
+    const headers = ["id", "name", "gender", "nameNote", "birthday", "age", "role", "location", "lastContactDate", "identityTypes", "tags", "salesTags", "nextTopic", "interactions", "updatedAt", "_RAW_JSON"];
     sheet.clearContents();
     const output = [headers];
     customers.forEach(c => {
@@ -1446,7 +1468,8 @@ function doPost(e) {
         Array.isArray(c.salesTags) ? c.salesTags.join("||") : "",
         c.nextTopic || "",
         JSON.stringify(c.interactions || []),
-        c.updatedAt || Date.now()
+        c.updatedAt || new Date().toISOString(),
+        JSON.stringify(c)
       ]);
     });
     sheet.getRange(1, 1, output.length, headers.length).setValues(output);
@@ -1462,6 +1485,8 @@ function jsonOut(obj) {
 
         const state = {
             customers: [],
+            deletedIds: [],
+            isSyncing: false,
             selectedCustomerId: null,
             filter: 'all',
             searchQuery: '',
@@ -1627,6 +1652,14 @@ function jsonOut(obj) {
         }
 
         function syncCustomerAgeWithBirthday(cust) {
+            if (!cust.id) {
+                cust.id = 'cust_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            }
+            if (!cust.updatedAt) {
+                cust.updatedAt = new Date().toISOString();
+            } else if (typeof cust.updatedAt === 'number') {
+                cust.updatedAt = new Date(cust.updatedAt).toISOString();
+            }
             cust.gender = normalizeGenderValue(cust.gender);
             const normBday = normalizeDateString(cust.birthday);
             cust.birthday = normBday;
@@ -1635,6 +1668,13 @@ function jsonOut(obj) {
                 if (calcAge !== '') cust.age = calcAge;
             }
             return cust;
+        }
+
+        function parseUpdatedAtMs(val) {
+            if (!val) return 0;
+            if (typeof val === 'number') return val;
+            const ms = Date.parse(String(val));
+            return isNaN(ms) ? 0 : ms;
         }
 
         function getUpcomingBirthdayInfo(bdayStr) {
@@ -1710,6 +1750,7 @@ function jsonOut(obj) {
         function saveToLocalStorage() {
             try {
                 localStorage.setItem(STORAGE_KEYS.CUSTOMERS, JSON.stringify(state.customers));
+                localStorage.setItem(STORAGE_KEYS.DELETED_IDS, JSON.stringify(state.deletedIds || []));
                 localStorage.setItem(STORAGE_KEYS.GAS_URL, state.gasUrl || '');
                 localStorage.setItem(STORAGE_KEYS.GAS_TOKEN, state.gasToken || '');
                 localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, state.geminiApiKey || '');
@@ -1728,6 +1769,11 @@ function jsonOut(obj) {
                     if (Array.isArray(parsed)) {
                         state.customers = parsed.map(c => syncCustomerAgeWithBirthday(c));
                     }
+                }
+                const rawDel = localStorage.getItem(STORAGE_KEYS.DELETED_IDS);
+                if (rawDel) {
+                    const parsedDel = JSON.parse(rawDel);
+                    if (Array.isArray(parsedDel)) state.deletedIds = parsedDel;
                 }
                 const rawQuickTags = localStorage.getItem(STORAGE_KEYS.QUICK_TAGS);
                 if (rawQuickTags) {
@@ -1760,95 +1806,206 @@ function jsonOut(obj) {
         }
 
         function validateGasWebAppUrl(url) {
-            if (!url) return '請先輸入 Google Apps Script 網路應用程式網址';
-            if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/i.test(url.trim())) {
-                return '網址格式不正確！必須以 https://script.google.com/macros/s/.../exec 結尾（不可貼成 /edit 或 /dev）。';
+            if (!url) return '請輸入 Google Apps Script 網路應用程式網址';
+            if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec(\?.*)?$/i.test(url)) {
+                return '網址格式不正確：必須以 https://script.google.com/macros/s/.../exec 結尾（不可貼成 /edit 編輯網址）';
             }
             return '';
         }
 
-        function updateSyncStatusUI(status, labelText, detailText = '') {
+        function syncInlineSettingsDiagBox() {
+            const dot = document.getElementById('settingsDiagDot');
+            const title = document.getElementById('settingsDiagTitle');
+            const detail = document.getElementById('settingsDiagDetail');
+            const labelText = document.getElementById('syncReportLabel')?.textContent || '尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）';
+            if (title) title.textContent = `目前狀態：${labelText}`;
+            if (dot) {
+                dot.className = state.gasUrl
+                    ? 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0'
+                    : 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
+            }
+            if (detail && state.lastSyncDetail) {
+                detail.textContent = state.lastSyncDetail;
+            }
+        }
+
+        function updateSyncStatusUI(status, label, detailMsg = '') {
             const tile = document.getElementById('syncReportTile');
             const dot = document.getElementById('syncReportDot');
-            const label = document.getElementById('syncReportLabel');
-            if (detailText) state.lastSyncDetail = detailText;
-            state.lastSyncTime = new Date().toLocaleTimeString('zh-TW', { hour12: false });
-
-            if (tile && dot && label) {
-                label.textContent = labelText;
-                tile.className = 'flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-semibold border shadow-2xs transition-colors cursor-pointer ';
-                dot.className = 'w-2 h-2 rounded-full shrink-0 ';
-                if (status === 'synced') {
-                    tile.className += 'bg-emerald-50/90 text-emerald-900 border-emerald-300 hover:bg-emerald-100';
-                    dot.className += 'bg-emerald-500';
-                } else if (status === 'syncing') {
-                    tile.className += 'bg-amber-50/90 text-amber-900 border-amber-300';
-                    dot.className += 'bg-amber-500 animate-ping';
+            const labelEl = document.getElementById('syncReportLabel');
+            if (labelEl && label) labelEl.textContent = label;
+            if (dot) {
+                if (status === 'synced') dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+                else if (status === 'syncing') dot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0';
+                else if (status === 'error') dot.className = 'w-2 h-2 rounded-full bg-rose-500 shrink-0';
+                else dot.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
+            }
+            if (tile) {
+                if (status === 'local') {
+                    tile.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-300 hover:border-amber-500 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0';
                 } else if (status === 'error') {
-                    tile.className += 'bg-red-50 text-red-900 border-red-300 hover:bg-red-100';
-                    dot.className += 'bg-red-500';
+                    tile.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-50 text-rose-900 border border-rose-300 hover:border-rose-500 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0';
                 } else {
-                    tile.className += 'bg-warm-bg text-warm-text border-warm-border hover:border-warm-primary/50';
-                    dot.className += 'bg-warm-muted';
+                    tile.className = 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-warm-bg text-warm-text border border-warm-border hover:border-warm-primary/50 shadow-2xs transition-colors cursor-pointer whitespace-nowrap shrink-0';
                 }
+            }
+            if (detailMsg) {
+                state.lastSyncDetail = detailMsg;
+                state.lastSyncTime = new Date().toLocaleTimeString('zh-TW', { hour12: false });
             }
             syncInlineSettingsDiagBox();
         }
 
-        function syncInlineSettingsDiagBox() {
-            const titleEl = document.getElementById('settingsDiagTitle');
-            const detailEl = document.getElementById('settingsDiagDetail');
-            const dotEl = document.getElementById('settingsDiagDot');
-            const labelText = document.getElementById('syncReportLabel')?.textContent || '尚未綁定試算表';
-            if (titleEl) titleEl.textContent = `目前狀態：${labelText}`;
-            if (detailEl) detailEl.textContent = state.lastSyncDetail || '尚未執行連線檢測。';
-            if (dotEl) {
-                dotEl.className = 'w-2.5 h-2.5 rounded-full shrink-0 ' + (state.gasUrl ? 'bg-emerald-500' : 'bg-amber-500');
-            }
-        }
-
-        function mergeCustomerLists(localList, remoteList) {
-            const map = new Map();
-            remoteList.forEach(c => map.set(c.id, syncCustomerAgeWithBirthday({ ...c })));
-            localList.forEach(localCust => {
-                const existing = map.get(localCust.id);
-                if (!existing || (Number(localCust.updatedAt || 0) >= Number(existing.updatedAt || 0))) {
-                    map.set(localCust.id, syncCustomerAgeWithBirthday({ ...localCust }));
+        function mergeInteractionsList(localInts = [], remoteInts = []) {
+            const intMap = new Map();
+            const makeKey = item => {
+                const datePart = normalizeDateString(item.date || '');
+                const typePart = String(item.type || 'meeting').trim();
+                const contentPart = String(item.summary || item.topic || '').trim();
+                return `${datePart}|${typePart}|${contentPart}`;
+            };
+            (Array.isArray(remoteInts) ? remoteInts : []).forEach(item => {
+                if (!item) return;
+                const key = makeKey(item);
+                if (!intMap.has(key)) intMap.set(key, { ...item });
+            });
+            (Array.isArray(localInts) ? localInts : []).forEach(item => {
+                if (!item) return;
+                const key = makeKey(item);
+                if (!intMap.has(key)) {
+                    intMap.set(key, { ...item });
                 }
             });
+            return Array.from(intMap.values()).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        }
+
+        function getCustomerDedupeKey(c) {
+            const name = String(c.name || '').trim().toLowerCase();
+            if (!name) return '';
+            const secondary = normalizeDateString(c.birthday || '') || String(c.role || '').trim().toLowerCase() || String(c.nameNote || '').trim().toLowerCase();
+            return secondary ? `${name}|${secondary}` : '';
+        }
+
+        function mergeCustomerLists(localList, remoteList, deletedSet = new Set()) {
+            const map = new Map();
+            const dedupeKeyToId = new Map();
+
+            const upsertCustomer = (incoming, isLocal) => {
+                if (!incoming || !incoming.id || deletedSet.has(incoming.id)) return;
+                const normalized = syncCustomerAgeWithBirthday({ ...incoming });
+                const dKey = getCustomerDedupeKey(normalized);
+                const matchedId = map.has(normalized.id)
+                    ? normalized.id
+                    : (dKey && dedupeKeyToId.has(dKey) ? dedupeKeyToId.get(dKey) : null);
+
+                if (!matchedId) {
+                    map.set(normalized.id, normalized);
+                    if (dKey) dedupeKeyToId.set(dKey, normalized.id);
+                    return;
+                }
+
+                const existing = map.get(matchedId);
+                const existingMs = parseUpdatedAtMs(existing.updatedAt);
+                const incomingMs = parseUpdatedAtMs(normalized.updatedAt);
+                const newer = incomingMs >= existingMs ? normalized : existing;
+                const older = incomingMs >= existingMs ? existing : normalized;
+                const mergedInts = incomingMs >= existingMs
+                    ? mergeInteractionsList(normalized.interactions, existing.interactions)
+                    : mergeInteractionsList(existing.interactions, normalized.interactions);
+
+                const mergedLatestDate = [normalizeDateString(existing.lastContactDate), normalizeDateString(normalized.lastContactDate)]
+                    .filter(Boolean)
+                    .sort()
+                    .pop() || '';
+
+                const mergedRecord = syncCustomerAgeWithBirthday({
+                    ...older,
+                    ...newer,
+                    id: existing.id,
+                    lastContactDate: mergedLatestDate,
+                    interactions: mergedInts,
+                    updatedAt: new Date(Math.max(existingMs, incomingMs, Date.now())).toISOString()
+                });
+                map.set(existing.id, mergedRecord);
+                if (dKey) dedupeKeyToId.set(dKey, existing.id);
+            };
+
+            (Array.isArray(remoteList) ? remoteList : []).forEach(c => upsertCustomer(c, false));
+            (Array.isArray(localList) ? localList : []).forEach(c => upsertCustomer(c, true));
+
             return Array.from(map.values());
+        }
+
+        function getCustomerStateFingerprint(list) {
+            return JSON.stringify(
+                [...(list || [])]
+                    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+                    .map(c => ({
+                        id: c.id,
+                        name: c.name,
+                        gender: c.gender,
+                        nameNote: c.nameNote,
+                        birthday: c.birthday,
+                        age: c.age,
+                        role: c.role,
+                        location: c.location,
+                        lastContactDate: c.lastContactDate,
+                        identityTypes: c.identityTypes || [],
+                        tags: c.tags || [],
+                        salesTags: c.salesTags || [],
+                        nextTopic: c.nextTopic || '',
+                        interactions: c.interactions || []
+                    }))
+            );
         }
 
         async function fetchFromGoogleSheets(silent = false, pushBackAfterMerge = true) {
             if (!state.gasUrl) {
-                updateSyncStatusUI('local', `尚未綁定試算表 (${state.customers.length} 筆)`);
+                updateSyncStatusUI('local', `尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）`);
                 return;
             }
+            if (state.isSyncing) return;
+            state.isSyncing = true;
             updateSyncStatusUI('syncing', '正在與試算表同步...');
             try {
                 const sep = state.gasUrl.includes('?') ? '&' : '?';
                 const fetchUrl = `${state.gasUrl}${sep}token=${encodeURIComponent(state.gasToken || '')}&_t=${Date.now()}`;
                 const res = await fetch(fetchUrl, { method: 'GET' });
                 const data = await res.json();
-                if (data.status !== 'ok') {
+                // 相容舊版直接回傳陣列或新版 { status: 'ok', customers: [], deletedIds: [] }
+                const isLegacyArray = Array.isArray(data);
+                if (!isLegacyArray && data.status !== 'ok') {
                     throw new Error(data.message || '試算表回傳錯誤');
                 }
-                const remoteCustomers = Array.isArray(data.customers) ? data.customers : [];
-                const merged = mergeCustomerLists(state.customers, remoteCustomers);
+                const remoteCustomers = isLegacyArray ? data : (Array.isArray(data.customers) ? data.customers : []);
+                const remoteDeletedIds = isLegacyArray ? [] : (Array.isArray(data.deletedIds) ? data.deletedIds : []);
+                const combinedDeletedSet = new Set([...(state.deletedIds || []), ...remoteDeletedIds]);
+                state.deletedIds = Array.from(combinedDeletedSet).slice(-300);
+
+                const merged = mergeCustomerLists(state.customers, remoteCustomers, combinedDeletedSet);
+                const hasDiffFromRemote = getCustomerStateFingerprint(merged) !== getCustomerStateFingerprint(remoteCustomers)
+                    || state.deletedIds.length !== remoteDeletedIds.length;
+
                 state.customers = merged;
                 syncQuickPoolsFromCustomers();
                 if (!state.selectedCustomerId && state.customers.length > 0) {
                     state.selectedCustomerId = state.customers[0].id;
+                } else if (state.selectedCustomerId && !state.customers.some(c => c.id === state.selectedCustomerId)) {
+                    state.selectedCustomerId = state.customers[0]?.id || null;
                 }
                 saveToLocalStorage();
                 renderAll();
-                updateSyncStatusUI('synced', `已與試算表同步 (${state.customers.length} 筆)`, `連線成功！試算表共有 ${remoteCustomers.length} 筆，合併後共 ${state.customers.length} 筆。`);
-                if (!silent) showToast(`已成功載入並同步 ${state.customers.length} 筆客戶資料！`);
 
-                if (pushBackAfterMerge && merged.length > remoteCustomers.length) {
+                state.isSyncing = false;
+                if (pushBackAfterMerge && hasDiffFromRemote) {
                     await syncAllToGoogleSheets(true);
+                    updateSyncStatusUI('synced', `雙向同步完成（共 ${state.customers.length} 筆）`, `雙向同步完成！已自動合併手機與電腦紀錄並回寫試算表，目前共 ${state.customers.length} 筆。`);
+                } else {
+                    updateSyncStatusUI('synced', `雙向同步完成（共 ${state.customers.length} 筆）`, `雙向同步完成！試算表與本機資料已完全一致，目前共 ${state.customers.length} 筆。`);
                 }
+                if (!silent) showToast(`雙向同步完成，共 ${state.customers.length} 筆客戶資料！`);
             } catch (err) {
+                state.isSyncing = false;
                 const msg = err?.message || String(err);
                 updateSyncStatusUI('error', '試算表讀取異常 (點擊查看)', `讀取失敗原因：${msg}\n請確認 Apps Script 部署權限已設為「所有人 (Anyone)」且網址為 /exec 結尾。`);
                 if (!silent) showToast('讀取試算表失敗，請點上方狀態方塊查看原因');
@@ -1858,13 +2015,16 @@ function jsonOut(obj) {
         async function syncAllToGoogleSheets(silent = false) {
             saveToLocalStorage();
             if (!state.gasUrl) {
-                updateSyncStatusUI('local', `尚未綁定試算表 (${state.customers.length} 筆)`);
+                updateSyncStatusUI('local', `尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）`);
                 return;
             }
+            if (state.isSyncing) return;
+            state.isSyncing = true;
             updateSyncStatusUI('syncing', `正在同步 (${state.customers.length} 筆)...`);
             const payload = JSON.stringify({
                 token: state.gasToken || '',
-                customers: state.customers
+                customers: state.customers,
+                deletedIds: state.deletedIds || []
             });
 
             try {
@@ -1877,7 +2037,7 @@ function jsonOut(obj) {
                 if (data.status !== 'ok') {
                     throw new Error(data.message || '寫入試算表被拒絕');
                 }
-                updateSyncStatusUI('synced', `已與試算表同步 (${state.customers.length} 筆)`, `寫入成功！已完整同步 ${state.customers.length} 筆客戶資料至 Google 試算表。`);
+                updateSyncStatusUI('synced', `雙向同步完成（共 ${state.customers.length} 筆）`, `寫入成功！已完整同步 ${state.customers.length} 筆客戶資料至 Google 試算表。`);
                 if (!silent) showToast(`已成功同步 ${state.customers.length} 筆資料至試算表！`);
             } catch (err) {
                 const errMsg = err?.message || String(err);
@@ -1894,12 +2054,14 @@ function jsonOut(obj) {
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: payload
                     });
-                    updateSyncStatusUI('synced', `已與試算表同步 (${state.customers.length} 筆)`, `已透過跨網域相容通道送出 ${state.customers.length} 筆資料至 Google 試算表。`);
+                    updateSyncStatusUI('synced', `雙向同步完成（共 ${state.customers.length} 筆）`, `已透過跨網域相容通道送出 ${state.customers.length} 筆資料至 Google 試算表。`);
                     if (!silent) showToast(`已同步 ${state.customers.length} 筆資料至試算表！`);
                 } catch (fallbackErr) {
                     updateSyncStatusUI('error', '推送至試算表失敗 (點擊檢測)', `推送失敗原因：${fallbackErr?.message || errMsg}`);
                     if (!silent) showToast('推送至試算表失敗，請點擊上方狀態方塊檢測');
                 }
+            } finally {
+                state.isSyncing = false;
             }
         }
 
@@ -2169,7 +2331,7 @@ function jsonOut(obj) {
             // 依上次聯繫天數高低排序（有聯絡紀錄者優先依天數高低排列，未紀錄者排在最後）
             list.sort((a, b) => {
                 if (state.sortBy === 'updated') {
-                    const diff = (b.updatedAt || 0) - (a.updatedAt || 0);
+                    const diff = parseUpdatedAtMs(b.updatedAt) - parseUpdatedAtMs(a.updatedAt);
                     return state.sortDirection === 'desc' ? diff : -diff;
                 }
                 if (state.sortBy === 'interactions') {
@@ -2184,13 +2346,13 @@ function jsonOut(obj) {
                 // 預設：依上次聯繫天數高低排序
                 const da = calculateDaysAgo(a.lastContactDate);
                 const db = calculateDaysAgo(b.lastContactDate);
-                if (da === null && db === null) return (b.updatedAt || 0) - (a.updatedAt || 0);
+                if (da === null && db === null) return parseUpdatedAtMs(b.updatedAt) - parseUpdatedAtMs(a.updatedAt);
                 if (da === null) return 1;
                 if (db === null) return -1;
                 if (da !== db) {
                     return state.sortDirection === 'desc' ? (db - da) : (da - db);
                 }
-                return (b.updatedAt || 0) - (a.updatedAt || 0);
+                return parseUpdatedAtMs(b.updatedAt) - parseUpdatedAtMs(a.updatedAt);
             });
             return list;
         }
@@ -2440,7 +2602,7 @@ function jsonOut(obj) {
                 cust.lastContactDate = date;
             }
             cust.nextTopic = focus;
-            cust.updatedAt = Date.now();
+            cust.updatedAt = new Date().toISOString();
 
             document.getElementById('interactionLocation').value = '';
             document.getElementById('interactionNextTopic').value = '';
@@ -2521,7 +2683,7 @@ function jsonOut(obj) {
             item.location = item.type === 'meeting' ? document.getElementById('editInteractionLocation').value.trim() : '';
             item.summary = document.getElementById('editInteractionSummary').value.trim();
             item.topic = document.getElementById('editInteractionTopic').value.trim();
-            cust.updatedAt = Date.now();
+            cust.updatedAt = new Date().toISOString();
             closeEditInteractionModal();
             renderAll();
             syncAllToGoogleSheets(true);
@@ -2533,7 +2695,7 @@ function jsonOut(obj) {
             if (!cust) return;
             openConfirmModal('刪除互動紀錄', '確定要刪除這筆歷史互動紀錄嗎？', () => {
                 cust.interactions = (cust.interactions || []).filter(i => i.id !== intId);
-                cust.updatedAt = Date.now();
+                cust.updatedAt = new Date().toISOString();
                 renderAll();
                 syncAllToGoogleSheets(true);
                 showToast('已刪除該筆互動紀錄');
@@ -2993,11 +3155,12 @@ function jsonOut(obj) {
                     cust.identityTypes = [...state.modalIdentityTypes].slice(0, 2);
                     cust.tags = [...state.modalTags];
                     cust.salesTags = [...state.modalSalesTags];
-                    cust.updatedAt = Date.now();
+                    cust.updatedAt = new Date().toISOString();
                     Object.assign(cust, syncCustomerAgeWithBirthday(cust));
                 }
                 showToast('已更新客戶資料！');
             } else {
+                const nowIso = new Date().toISOString();
                 const newCust = syncCustomerAgeWithBirthday({
                     id: 'cust_' + Date.now(),
                     name,
@@ -3020,7 +3183,7 @@ function jsonOut(obj) {
                         summary: nextTopic,
                         topic: nextTopic
                     }] : [],
-                    updatedAt: Date.now()
+                    updatedAt: nowIso
                 });
                 state.customers.unshift(newCust);
                 state.selectedCustomerId = newCust.id;
@@ -3036,6 +3199,7 @@ function jsonOut(obj) {
             const cust = getActiveCustomer();
             if (!cust) return;
             openConfirmModal('刪除客戶檔案', `確定要刪除「${cust.name}」的所有資料與歷史互動紀錄嗎？此動作無法復原。`, () => {
+                state.deletedIds = Array.from(new Set([...(state.deletedIds || []), cust.id])).slice(-300);
                 state.customers = state.customers.filter(c => c.id !== cust.id);
                 state.multiSelectedIds = state.multiSelectedIds.filter(id => id !== cust.id);
                 state.selectedCustomerId = state.customers[0]?.id || null;
@@ -3171,7 +3335,7 @@ function jsonOut(obj) {
                 salesTags: [],
                 nextTopic: '',
                 interactions: [],
-                updatedAt: now + idx
+                updatedAt: new Date(now + idx).toISOString()
             }));
 
             state.customers = [...created, ...state.customers];
@@ -3400,7 +3564,7 @@ function jsonOut(obj) {
             const newTopic = document.getElementById('bulkNextTopicInput').value.trim();
 
             const targetSet = new Set(state.multiSelectedIds);
-            const now = Date.now();
+            const nowIso = new Date().toISOString();
             state.customers.forEach(c => {
                 if (!targetSet.has(c.id)) return;
                 if (state.bulkIdentityTypes.length > 0) {
@@ -3414,7 +3578,7 @@ function jsonOut(obj) {
                 if (newDate) c.lastContactDate = newDate;
                 if (newGender) c.gender = normalizeGenderValue(newGender);
                 if (newTopic) c.nextTopic = newTopic;
-                c.updatedAt = now;
+                c.updatedAt = nowIso;
             });
 
             syncQuickPoolsFromCustomers();
@@ -3429,6 +3593,7 @@ function jsonOut(obj) {
             if (count === 0) return;
             openConfirmModal('批次刪除客戶', `確定要刪除已勾選的 ${count} 位客戶嗎？此動作無法復原。`, () => {
                 const delSet = new Set(state.multiSelectedIds);
+                state.deletedIds = Array.from(new Set([...(state.deletedIds || []), ...state.multiSelectedIds])).slice(-300);
                 state.customers = state.customers.filter(c => !delSet.has(c.id));
                 state.multiSelectedIds = [];
                 if (delSet.has(state.selectedCustomerId)) {
@@ -3483,7 +3648,7 @@ function jsonOut(obj) {
             document.getElementById('gasUrlInput').value = '';
             document.getElementById('gasTokenInput').value = '';
             saveToLocalStorage();
-            updateSyncStatusUI('local', `尚未同步 (${state.customers.length} 筆)`);
+            updateSyncStatusUI('local', `尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）`);
             showToast('已解除 Google 試算表綁定，改為本機儲存模式');
         }
 
@@ -3494,20 +3659,37 @@ function jsonOut(obj) {
         }
 
         function exportSyncConfigCode() {
+            const url = (document.getElementById('gasUrlInput')?.value || state.gasUrl || '').trim();
+            const token = (document.getElementById('gasTokenInput')?.value || state.gasToken || '').trim();
+            if (!url) {
+                showToast('請先填入 Google Apps Script 網址再複製設定代碼');
+                return;
+            }
             const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
-                gasUrl: state.gasUrl,
-                gasToken: state.gasToken
+                gasUrl: url,
+                gasToken: token
             }))));
             copyTextSafe('WARM_ICEBREAKER:' + payload, '已複製跨版本專屬連動設定代碼！');
         }
 
         function copyAutoConnectBookmarkUrl() {
-            const baseUrl = window.location.href.split('#')[0];
-            const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
-                gasUrl: state.gasUrl,
-                gasToken: state.gasToken
-            }))));
-            copyTextSafe(`${baseUrl}#sync=${encodeURIComponent(payload)}`, '已複製自動連線書籤網址！');
+            const url = (document.getElementById('gasUrlInput')?.value || state.gasUrl || '').trim();
+            const token = (document.getElementById('gasTokenInput')?.value || state.gasToken || '').trim();
+            const urlErr = validateGasWebAppUrl(url);
+            if (urlErr) {
+                showToast(urlErr);
+                return;
+            }
+            state.gasUrl = url;
+            state.gasToken = token;
+            saveToLocalStorage();
+
+            const cleanBase = window.location.origin + window.location.pathname;
+            const queryParams = new URLSearchParams();
+            queryParams.set('gas', url);
+            if (token) queryParams.set('token', token);
+            const mobileUrl = `${cleanBase}?${queryParams.toString()}`;
+            copyTextSafe(mobileUrl, '已複製手機自動連線網址！傳到手機打開即可自動綁定試算表');
         }
 
         function importSyncConfigCode() {
@@ -3543,7 +3725,7 @@ function jsonOut(obj) {
                 state.geminiApiKey = '';
                 closeSettingsModal();
                 renderAll();
-                updateSyncStatusUI('local', '尚未同步 (0 筆)');
+                updateSyncStatusUI('local', '尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）');
                 showToast('已清除本機所有快取資料');
             });
         }
@@ -3628,7 +3810,27 @@ function jsonOut(obj) {
             initCitySelect();
             loadFromLocalStorage();
 
-            // 支援網址 #sync= 自動連線書籤參數
+            // 1. 優先支援 ?gas=網址&token=密鑰 自動綁定參數，並立即隱藏網址列敏感參數
+            let autoBoundFromUrl = false;
+            try {
+                const urlObj = new URL(window.location.href);
+                const gasParam = urlObj.searchParams.get('gas');
+                const tokenParam = urlObj.searchParams.get('token');
+                if (gasParam && !validateGasWebAppUrl(gasParam.trim())) {
+                    state.gasUrl = gasParam.trim();
+                    if (tokenParam !== null) state.gasToken = tokenParam.trim();
+                    saveToLocalStorage();
+                    autoBoundFromUrl = true;
+                    urlObj.searchParams.delete('gas');
+                    urlObj.searchParams.delete('token');
+                    const cleanUrl = urlObj.pathname + (urlObj.searchParams.toString() ? '?' + urlObj.searchParams.toString() : '') + urlObj.hash;
+                    window.history.replaceState({}, document.title, cleanUrl);
+                }
+            } catch (e) {
+                console.warn('網址參數解析失敗:', e);
+            }
+
+            // 2. 相容舊版 #sync= 自動連線書籤參數
             if (window.location.hash && window.location.hash.startsWith('#sync=')) {
                 try {
                     const encoded = decodeURIComponent(window.location.hash.replace('#sync=', ''));
@@ -3637,6 +3839,8 @@ function jsonOut(obj) {
                         state.gasUrl = decoded.gasUrl;
                         state.gasToken = decoded.gasToken || '';
                         saveToLocalStorage();
+                        autoBoundFromUrl = true;
+                        window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
                     }
                 } catch (e) {
                     console.warn('書籤參數解析失敗:', e);
@@ -3654,10 +3858,32 @@ function jsonOut(obj) {
             renderAll();
 
             if (state.gasUrl) {
-                fetchFromGoogleSheets(true, true);
+                fetchFromGoogleSheets(!autoBoundFromUrl, true);
             } else {
-                updateSyncStatusUI('local', `尚未綁定試算表 (${state.customers.length} 筆)`);
+                updateSyncStatusUI('local', `尚未綁定試算表（目前僅存於本機，手機與電腦尚未互通）`);
             }
+
+            // 切回網頁或手機喚醒 App 時自動雙向同步（避免覆蓋正在填寫的彈窗）
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible' && state.gasUrl) {
+                    const anyModalOpen = ['customerModal', 'batchCustomerModal', 'bulkEditModal', 'editInteractionModal']
+                        .some(id => !document.getElementById(id)?.classList.contains('hidden'));
+                    if (!anyModalOpen) {
+                        fetchFromGoogleSheets(true, true);
+                    }
+                }
+            });
+
+            // 每 30 秒背景自動雙向同步一次，確保電腦與手機資料即時互通
+            setInterval(() => {
+                if (document.visibilityState === 'visible' && state.gasUrl) {
+                    const anyModalOpen = ['customerModal', 'batchCustomerModal', 'bulkEditModal', 'editInteractionModal']
+                        .some(id => !document.getElementById(id)?.classList.contains('hidden'));
+                    if (!anyModalOpen) {
+                        fetchFromGoogleSheets(true, true);
+                    }
+                }
+            }, 30000);
         };
     </script>
 </body>
